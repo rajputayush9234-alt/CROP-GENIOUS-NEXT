@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Crop Recommendation</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script></head>
+<body class="bg-green-50 text-green-950"><div id="root">Loading…</div>
+<script type="text/babel" data-presets="react">
+const {useState,useEffect,useRef}=React;
+const PAGES=["Home","Recommend","Soil Analysis","Crops","About"];
+const LABEL={N:"Nitrogen (N)",P:"Phosphorus (P)",K:"Potassium (K)",ph:"Soil pH",temperature:"Temperature (°C)",humidity:"Humidity (%)",rainfall:"Rainfall (mm)"};
+const RANGE={N:[0,200],P:[0,200],K:[0,250],ph:[3,10],temperature:[0,55],humidity:[0,100],rainfall:[0,500]};
+const STATES="Andhra Pradesh,Arunachal Pradesh,Assam,Bihar,Chhattisgarh,Goa,Gujarat,Haryana,Himachal Pradesh,Jharkhand,Karnataka,Kerala,Madhya Pradesh,Maharashtra,Manipur,Meghalaya,Mizoram,Nagaland,Odisha,Punjab,Rajasthan,Sikkim,Tamil Nadu,Telangana,Tripura,Uttar Pradesh,Uttarakhand,West Bengal,Delhi,Jammu and Kashmir,Ladakh,Puducherry".split(",");
+const SAMPLES={"Rice field":{N:85,P:45,K:40,ph:6.4,temperature:25,humidity:83,rainfall:225,soil_type:"Alluvial",state:"West Bengal",district:"Bardhaman"},
+"Chickpea field":{N:40,P:68,K:80,ph:7.3,temperature:19,humidity:18,rainfall:80,soil_type:"Black",state:"Madhya Pradesh",district:"Vidisha"},
+"Cotton field":{N:118,P:45,K:20,ph:6.9,temperature:25,humidity:80,rainfall:80,soil_type:"Black",state:"Maharashtra",district:"Yavatmal"}};
+const EMPTY={N:"",P:"",K:"",ph:"",temperature:"",humidity:"",rainfall:"",soil_type:"Loamy",state:"West Bengal",district:""};
+
+async function api(url,body){
+  const r=await fetch(url,body&&{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(Array.isArray(j.detail)?j.detail.map(e=>e.loc.at(-1)+": "+e.msg).join("; "):j.detail||"Request failed");
+  return j;
+}
+const Card=({title,children})=><section className="bg-white rounded-xl border border-green-200 p-4 min-w-0">{title&&<h2 className="font-bold text-lg mb-2">{title}</h2>}{children}</section>;
+const Btn=p=><button {...p} className="bg-green-700 text-white rounded-lg px-4 py-2 hover:bg-green-800 disabled:opacity-50"/>;
+const box="w-full border border-green-300 rounded-lg p-2 bg-white";
+function Bar({data,label}){
+  const ref=useRef();
+  useEffect(()=>{const c=new Chart(ref.current,{type:"bar",data:{labels:Object.keys(data),datasets:[{label,data:Object.values(data),backgroundColor:"#15803d"}]},options:{scales:{y:{beginAtZero:true}}}});return()=>c.destroy()},[JSON.stringify(data)]);
+  return <canvas ref={ref}/>;
+}
+const Field=({k,form,set})=><label className="text-sm">{LABEL[k]}<input className={box} type="number" step="any" required min={RANGE[k][0]} max={RANGE[k][1]} value={form[k]} onChange={e=>set({...form,[k]:e.target.value})}/></label>;
+const Health=({s})=><div><p className="text-2xl font-bold">{s.score}/100</p>{s.rows.map(r=><p key={r.nutrient}>{r.nutrient==="ph"?"pH":r.nutrient}: {r.value} ({r.level})</p>)}</div>;
+
+function Recommend({form,setForm,res,setRes,meta,refresh}){
+  const [err,setErr]=useState(""),[busy,setBusy]=useState(false),[wx,setWx]=useState("");
+  async function run(data){
+    setErr("");setBusy(true);setRes(null);
+    try{setRes(await api("/api/recommend",data));refresh()}catch(e){setErr(e.message)}
+    setBusy(false);
+  }
+  async function weather(){
+    setWx("Fetching…");
+    try{const w=await api(`/api/weather?district=${encodeURIComponent(form.district)}&state=${encodeURIComponent(form.state)}`);
+      setForm(f=>({...f,temperature:w.temperature,humidity:w.humidity}));
+      setWx(`Now ${w.temperature}°C, ${w.humidity}% humidity. Forecast rain, 7 days: ${w.rain_7day} mm (Open-Meteo). Enter seasonal rainfall yourself.`)}
+    catch(e){setWx(e.message)}
+  }
+  const set=k=>e=>setForm({...form,[k]:e.target.value});
+  return <div className="space-y-4">
+    <Card title="Your field">
+      <div className="flex flex-wrap gap-2 mb-3">{Object.entries(SAMPLES).map(([n,s])=><Btn key={n} onClick={()=>{setForm(s);setRes(null);setErr("");setWx("")}}>{n}</Btn>)}
+        <Btn disabled={busy} onClick={()=>{setForm(SAMPLES["Rice field"]);run(SAMPLES["Rice field"])}}>Run demo</Btn></div>
+      <form onSubmit={e=>{e.preventDefault();run(form)}} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {Object.keys(LABEL).map(k=><Field key={k} k={k} form={form} set={setForm}/>)}
+        <label className="text-sm">Soil type<select className={box} value={form.soil_type} onChange={set("soil_type")}>{(meta?.soils||[form.soil_type]).map(s=><option key={s}>{s}</option>)}</select></label>
+        <label className="text-sm">State<select className={box} value={form.state} onChange={set("state")}>{STATES.map(s=><option key={s}>{s}</option>)}</select></label>
+        <label className="text-sm">District<input className={box} required minLength="2" value={form.district} onChange={set("district")}/></label>
+        <div className="sm:col-span-3 flex flex-wrap gap-2"><Btn type="submit" disabled={busy}>{busy?"Analysing…":"Recommend crops"}</Btn><Btn type="button" disabled={form.district.length<2} onClick={weather}>Fetch weather</Btn></div>
+      </form>
+      {wx&&<p className="mt-2 text-sm">{wx}</p>}{err&&<p role="alert" className="mt-2 text-red-700">{err}</p>}
+    </Card>
+    {res&&<>
+      <div className="grid md:grid-cols-3 gap-4">{res.top.map((c,i)=><Card key={c.crop} title={`${i+1}. ${c.crop}`}>
+        <p className="text-3xl font-bold text-green-700">{c.suitability}</p><p className="text-sm">suitability score. Model confidence {c.confidence}%. {c.season}. {c.soil_match?"Soil type suits it.":"Soil type is not typical (score reduced 25%)."}</p>
+        <ul className="text-sm mt-2">{c.factors.map(f=><li key={f.factor} className={f.status==="good"?"":"text-amber-700"}>{LABEL[f.factor]}: {f.status==="good"?"in range":f.status} (typical {f.typical})</li>)}</ul></Card>)}</div>
+      <div className="grid md:grid-cols-2 gap-4">
+        <Card title="Suitability scores"><Bar label="Score" data={Object.fromEntries(res.top.map(c=>[c.crop,c.suitability]))}/></Card>
+        <Card title="Soil health and fertilizer"><Health s={res.soil}/><ul className="list-disc pl-5 my-3">{res.fertilizer.map(t=><li key={t}>{t}</li>)}</ul>
+          <p className="text-sm mb-3">Advisory only. Confirm doses with a soil test.</p><a className="underline font-bold" href={`/api/report/${res.id}`}>Download PDF report</a></Card>
+      </div></>}
+  </div>;
+}
+
+function SoilPage(){
+  const [f,set]=useState({N:"",P:"",K:"",ph:""}),[s,setS]=useState(null),[err,setErr]=useState("");
+  return <div className="grid md:grid-cols-2 gap-4"><Card title="Check your soil">
+    <form className="grid grid-cols-2 gap-3" onSubmit={async e=>{e.preventDefault();setErr("");try{setS(await api("/api/soil",f))}catch(x){setErr(x.message)}}}>
+      {Object.keys(f).map(k=><Field key={k} k={k} form={f} set={set}/>)}<Btn type="submit">Analyse soil</Btn></form><p className="text-red-700">{err}</p></Card>
+    {s&&<Card title="Soil health"><Health s={s}/><Bar label="Value" data={Object.fromEntries(s.rows.slice(0,3).map(r=>[r.nutrient,r.value]))}/></Card>}</div>;
+}
+
+function App(){
+  const [page,setPage]=useState("Home"),[meta,setMeta]=useState(null),[err,setErr]=useState(""),[q,setQ]=useState("");
+  const [form,setForm]=useState(EMPTY),[res,setRes]=useState(null);
+  const refresh=()=>api("/api/meta").then(setMeta).catch(()=>setErr("Cannot reach the backend. Start the FastAPI server and reload."));
+  useEffect(()=>{refresh()},[]);
+  return <>
+    <nav className="bg-green-800 text-white p-3 flex flex-wrap gap-2 items-center"><b className="mr-4 text-lg">Smart Crop</b>
+      {PAGES.map(p=><button key={p} onClick={()=>setPage(p)} className={"px-3 py-1 rounded "+(page===p?"bg-white text-green-900":"")}>{p}</button>)}</nav>
+    <main className="max-w-6xl mx-auto p-4 space-y-4">{err&&<p className="text-red-700">{err}</p>}
+    {page==="Home"&&<><h1 className="text-3xl font-bold">Find the crop that suits your field</h1><p>Enter your soil test and weather values to get three options.</p><Btn onClick={()=>setPage("Recommend")}>Get a recommendation</Btn>
+      {meta&&<div className="grid md:grid-cols-2 gap-4"><Card title="Most recommended crops">{meta.total?<><p>{meta.total} recommendations so far</p><Bar label="Times ranked first" data={meta.counts}/></>:<p>No recommendations yet. Run one to see insights.</p>}</Card>
+        <Card title="What the model weighs most"><Bar label="Importance" data={meta.importance}/></Card></div>}</>}
+    {page==="Recommend"&&<Recommend {...{form,setForm,res,setRes,meta,refresh}}/>}
+    {page==="Soil Analysis"&&<SoilPage/>}
+    {page==="Crops"&&meta&&<><input className={box} placeholder="Search crops" value={q} onChange={e=>setQ(e.target.value)}/>
+      <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">{Object.entries(meta.crops).filter(([n])=>n.includes(q.toLowerCase())).map(([n,c])=><Card key={n} title={n}><p className="text-sm">Season: {c.season}<br/>Soils: {c.soils.join(", ")}</p>{Object.entries(c.ideal).map(([k,v])=><p key={k} className="text-sm">{LABEL[k]}: about {v}</p>)}</Card>)}</div></>}
+    {page==="About"&&meta&&<Card title="About this project"><p>A Random Forest and a Decision Tree are compared by 5-fold cross-validation. Selected: {meta.model}. Training data: {meta.source}.</p>
+      {Object.entries(meta.scores).map(([n,s])=><p key={n}>{n}: CV F1 {s.cv_f1.toFixed(3)}, test accuracy {s.test_accuracy.toFixed(3)}</p>)}
+      <p className="mt-2">Scores on synthetic data do not show real-field accuracy. Soil type adjusts the ranking by rule; location is used for weather and reports, not by the model.</p></Card>}
+    </main></>;
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script></body></html>
